@@ -141,20 +141,27 @@
   var BH = { fix: "錯的題目逐題訂正，弄懂為止", cn: "晚上吃宵夜的時候寫，時間不拘", en: "上課的時候寫，時間不拘（沒上課的日子自己找時間）", essayT: "課堂上老師出題寫一篇", essay: "自己補寫一篇國寫情意題", essayFix: "照老師批改或自己重看後修改" };
   function isB(k) { return k >= BT.start && k <= BT.end; }
   function bKind(k) { return ((diff(BT.start, k) % 2) === 0) === (BT.first === "math") ? "math" : "sci"; }
-  function bRound(k) { var c = 0; eachDay(BT.start, k, function (x) { if (bKind(x) === bKind(k)) c++; }); return c; }
   function isRest(k) { return (BT.rest || []).indexOf(k) >= 0; } // 考前一天：不寫考古題
-  function bItems(k) { var w = pd(k).getDay(), a = isRest(k) ? ["cn", "en"] : ["exam", "fix", "cn", "en"]; if (w === 1) a.push("essayT", "essayFix"); if (w === 0) a.push("essay", "essayFix"); return a; }
-  function bDone(d, it) { return it === "exam" ? !!(d.exam && d.exam.done) : !!d[it]; }
+  function isDouble(k) { return (BT.double || []).indexOf(k) >= 0; } // 雙打日：數學、自然各一份
+  // 這天要寫的考古題（依序）：一般一科，雙打日兩科，休息日沒有
+  function kindsOf(k) { if (isRest(k)) return []; var b = bKind(k); return isDouble(k) ? [b, b === "math" ? "sci" : "math"] : [b]; }
+  var SL = ["exam", "exam2"], FL = ["fix", "fix2"];
+  function bRoundK(k, kind) { var c = 0; eachDay(BT.start, k, function (x) { if (kindsOf(x).indexOf(kind) >= 0) c++; }); return c; }
+  function bRound(k) { return bRoundK(k, bKind(k)); }
+  function bItems(k) { var w = pd(k).getDay(), a = []; kindsOf(k).forEach(function (x, i) { a.push(SL[i], FL[i]); }); a.push("cn", "en"); if (w === 1) a.push("essayT", "essayFix"); if (w === 0) a.push("essay", "essayFix"); return a; }
+  function bDone(d, it) { return it.indexOf("exam") === 0 ? !!(d[it] && d[it].done) : !!d[it]; }
   function bCount(k) { var d = S.days[k] || {}, a = bItems(k), n = 0; a.forEach(function (it) { if (bDone(d, it)) n++; }); return [n, a.length]; }
   // 第 n 回 → 111～115 依序輪流，每輪一「刷」
-  function bYear(k) { var n = bRound(k), y = (BT.years || [])[(n - 1) % ((BT.years || []).length || 1)]; return y ? { y: y, pass: Math.ceil(n / BT.years.length) } : null; }
-  function bLabel(k) { var Y = bYear(k); return Y ? Y.y + " 學測（第 " + Y.pass + " 刷）" : "第 " + bRound(k) + " 回"; }
-  function bTarget(k) { return BK[bKind(k)].min * 60; }
+  function bYearK(k, kind) { var n = bRoundK(k, kind), y = (BT.years || [])[(n - 1) % ((BT.years || []).length || 1)]; return y ? { y: y, pass: Math.ceil(n / BT.years.length) } : null; }
+  function bLabelK(k, kind) { var Y = bYearK(k, kind); return Y ? Y.y + " 學測（第 " + Y.pass + " 刷）" : "第 " + bRoundK(k, kind) + " 回"; }
+  function bLabel(k) { return bLabelK(k, bKind(k)); }
+  function simpleMode() { var t = today(); return t >= BT.start; } // 考前作戰起：介面簡化，不再累積證書與徽章
+  function bTarget(k, slot) { var ks = kindsOf(k); return BK[ks[slot || 0] || bKind(k)].min * 60; }
   function etel(t, target) { return Math.min(target, t.acc + (t.run ? (Date.now() - t.run) / 1000 : 0)); }
 
   /* ---------- 週統計、證書 ---------- */
   function wstats(w) {
-    var r = { bDays: 0, exam: 0, math: 0, sci: 0, fix: 0, essReq: 0, ess: 0, essFix: 0, bDone: 0, bTot: 0, essay: 0, cn: 0, en: 0, err: 0, errN: 0, nw: 0, old: 0, by: {}, tDone: 0, tTot: 0, days: 0, sofar: 0, five: {} };
+    var r = { bAll: 0, bDays: 0, exam: 0, math: 0, sci: 0, fix: 0, essReq: 0, ess: 0, essFix: 0, bDone: 0, bTot: 0, essay: 0, cn: 0, en: 0, err: 0, errN: 0, nw: 0, old: 0, by: {}, tDone: 0, tTot: 0, days: 0, sofar: 0, five: {} };
     var t = today();
     eachDay(w[1], w[2], function (k) {
       r.days++; if (k <= t) r.sofar++;
@@ -163,9 +170,9 @@
       if (d.cn) r.five["國文"] = 1; if (d.en) r.five["英文"] = 1;
       if (d.err) { r.err++; r.nw += d.err.nw || 0; r.old += d.err.old || 0; (d.err.subj || []).forEach(function (s) { r.by[s] = (r.by[s] || 0) + 1; r.five[s] = 1; }); }
       if (isB(k)) {
-        r.bDays++; if (d.exam && d.exam.done) { r.exam++; r[bKind(k)]++; } if (d.fix) r.fix++;
+        r.bDays++; kindsOf(k).forEach(function (kd, i) { if (d[SL[i]] && d[SL[i]].done) { r.exam++; r[kd]++; } if (d[FL[i]]) r.fix++; });
         var wd = pd(k).getDay(); if (wd === 1 || wd === 0) { r.essReq++; if (d.essayT || d.essay) r.ess++; if (d.essayFix) r.essFix++; }
-        var bc = bCount(k); r.bDone += bc[0]; r.bTot += bc[1];
+        var bc = bCount(k); r.bDone += bc[0]; r.bTot += bc[1]; if (bc[0] === bc[1]) r.bAll++;
       }
       tasksOf(k).forEach(function (x) { if (x.st !== "moved") { r.tTot++; if (x.st === "done") { r.tDone++; var s = subjOf(x.text); if (s) r.five[s] = 1; } } });
     });
@@ -205,7 +212,7 @@
       var d = S.days[k];
       if (d.cn) r.items++; if (d.en) r.items++; if (d.err) r.items++;
       if (d.cn && d.en) r.both++; if (d.essay) { r.essays++; r.items++; } if (d.essayT) { r.essays++; r.items++; } if (d.essayFix) r.items++;
-      if (d.exam && d.exam.done) { r.exams++; r.items++; if (isB(k)) r[bKind(k) + "N"]++; } if (d.fix) { r.fixN++; r.items++; }
+      if (isB(k)) kindsOf(k).forEach(function (kd, i) { if (d[SL[i]] && d[SL[i]].done) { r.exams++; r.items++; r[kd + "N"]++; } if (d[FL[i]]) { r.fixN++; r.items++; } });
       if (isB(k)) { var bc = bCount(k); if (bc[0] === bc[1]) r.allDays++; }
       if (d.err) { r.errN += errN(d); r.old += d.err.old || 0; (d.err.subj || []).forEach(function (s) { es[s] = 1; }); }
       var ts = tasksOf(k), allT = true;
@@ -225,7 +232,7 @@
   /* 每次動作後：存檔、檢查證書與成就 */
   var pending = [];
   function after() {
-    var c = checkCerts(), a = checkAch();
+    var sm = simpleMode(), c = sm ? [] : checkCerts(), a = sm ? [] : checkAch();
     save();
     a.forEach(function (x) { pending.push({ type: "ach", a: x }); });
     c.forEach(function (n) { pending.push({ type: "cert", n: n }); });
@@ -233,10 +240,11 @@
     flush();
   }
   function flush() {
-    if (!$("modal").hidden || !pending.length) return;
+    if (!$("modal").hidden || $("party") || !pending.length) return;
     var p = pending.shift();
     if (p.type === "cert") showCert(p.n, true);
     else if (p.type === "allcore") showAllCore();
+    else if (p.type === "party") showParty();
     else { toast("解鎖成就：" + p.a.n + (p.a.lv ? " " + p.a.lv : "")); setTimeout(flush, 1600); }
   }
 
@@ -254,12 +262,13 @@
       if (bar) bar.style.width = (e / TARGET * 100) + "%";
       if (e >= TARGET) { t.acc = TARGET; t.run = null; S.timers[k] = t; save(); render(); toast("時間到！按「打勾」收下經驗值"); }
     });
-    var et = S.timers.exam;
-    if (et && et.day === today() && et.run) {
-      any = true; var tg = bTarget(today()), ee = etel(et, tg), el2 = $("t-exam"), b2 = $("b-exam");
+    SL.forEach(function (key, slot) {
+      var et = S.timers[key];
+      if (!(et && et.day === today() && et.run)) return;
+      any = true; var tg = bTarget(today(), slot), ee = etel(et, tg), el2 = $("t-" + key), b2 = $("b-" + key);
       if (el2) el2.textContent = fmt(tg - ee); if (b2) b2.style.width = (ee / tg * 100) + "%";
       if (ee >= tg) { et.acc = tg; et.run = null; save(); render(); toast("時間到！請交卷"); }
-    }
+    });
     if (!any && ticker) { clearInterval(ticker); ticker = null; }
   }
   function ensureTicker() { if (!ticker) ticker = setInterval(tick, 1000); }
@@ -271,10 +280,12 @@
     var h = "";
     if (view === "today") h = vToday(); else if (view === "week") h = vWeek(); else if (view === "map") h = vMap(); else h = vAch();
     $("app").innerHTML = h;
-    $("nav").innerHTML = [["today", "m_task", "今日"], ["week", "m_chart", "本週"], ["map", "castle", "地圖"], ["ach", "m_chest", "成就"]].map(function (b) {
+    var tabs = simpleMode() ? [["today", "m_task", "今日任務"], ["map", "castle", "行事曆"]] : [["today", "m_task", "今日"], ["week", "m_chart", "本週"], ["map", "castle", "地圖"], ["ach", "m_chest", "成就"]];
+    if (simpleMode() && (view === "week" || view === "ach")) { view = "today"; h = vToday(); $("app").innerHTML = h; }
+    $("nav").innerHTML = tabs.map(function (b) {
       return '<button data-act="nav" data-v="' + b[0] + '" class="' + (view === b[0] ? "on" : "") + '"><img src="img/' + b[1] + (b[1] === "castle" ? ".jpg" : ".png") + '" alt="">' + b[2] + "</button>";
     }).join("");
-    if (tget("cn").run || tget("en").run || (S.timers.exam && S.timers.exam.day === today() && S.timers.exam.run)) ensureTicker();
+    if (tget("cn").run || tget("en").run || SL.some(function (key) { var x = S.timers[key]; return x && x.day === today() && x.run; })) ensureTicker();
   }
 
   function topBar() {
@@ -290,10 +301,10 @@
   }
 
   function vToday() {
-    var t = today(), h = topBar();
+    var t = today(), h = simpleMode() ? '<div class="top"><span style="flex:1"></span><button class="gear" data-act="settings" aria-label="設定">⚙</button></div>' : topBar();
     var left = diff(t, EXAM[0]);
     if (EXAM.indexOf(t) >= 0) return h + examView(EXAM.indexOf(t) + 1);
-    if (t > EXAM[2]) return h + '<div class="exam-hero"><img src="img/back.jpg" alt=""></div><div class="panel"><div class="big-msg">冒險完成！</div><p class="empty">這 60 天的每一個勾都算數。去「成就」看看你的證書牆。</p></div>';
+    if (t > EXAM[2]) return h + '<div class="exam-hero"><img src="img/back.jpg" alt=""></div><div class="panel"><div class="big-msg">冒險完成！</div><p class="empty">考完了！這段日子的每一個勾都算數，好好休息。</p></div>';
     h += '<div class="sign" data-act="pvtap"><img class="castle" src="img/castle.jpg" alt=""><small>學測倒數</small><span class="num">' + left + '</span><small>天</small></div>';
     var line = pick(LINES, seedOf(t));
     h += '<div class="scene"><img src="img/hero.jpg" alt=""><div class="bubble"><img src="img/avatar.jpg" alt=""><p><b>加油！</b><br>' + esc(line) + "</p></div></div>";
@@ -319,40 +330,89 @@
   function battleToday(t) {
     var d = S.days[t] || {}, K = BK[bKind(t)], c = bCount(t), dayN = diff(BT.start, t) + 1, totN = diff(BT.start, BT.end) + 1;
     var h = isRest(t) ? '<div class="note">⚔️ 考前作戰第 ' + dayN + " / " + totN + " 天：明天就上場了，今天不寫考古題。完成國文、英文就好，早點休息，把准考證和文具準備好。</div>"
+      : isDouble(t) ? '<div class="note">⚔️ 考前作戰第 ' + dayN + " / " + totN + " 天：🔥 今天是<b>雙打日</b>，數學A、自然各寫一份（" + kindsOf(t).map(function (x) { return BK[x].s + " " + BK[x].min + " 分"; }).join("＋") + "）</div>"
       : '<div class="note">⚔️ 考前作戰第 ' + dayN + " / " + totN + " 天：今天輪到 <b>" + K.s + " " + bLabel(t) + "</b>，限時 " + K.min + " 分鐘</div>";
     h += '<section class="panel"><h2 class="ribbon">今日作戰清單</h2><div class="bprog"><span>今天完成</span><b>' + c[0] + " / " + c[1] + '</b><span class="bbar"><i style="width:' + (c[0] / c[1] * 100) + '%"></i></span></div>';
-    if (!isRest(t)) h += examCard(t, d);
-    bItems(t).forEach(function (it) { if (it !== "exam") h += checkRow(it, d); });
-    if (c[0] === c[1]) h += '<div class="status ok">今天的作戰清單全部完成！🎉</div>';
+    kindsOf(t).forEach(function (kd, i) { h += examCard(t, d, i); h += checkRow(FL[i], d, t); });
+    bItems(t).forEach(function (it) { if (it.indexOf("exam") !== 0 && it.indexOf("fix") !== 0) h += checkRow(it, d, t); });
+    if (c[0] === c[1]) h += '<div class="status ok">今天的任務全部完成！🎉<br><button class="btn" data-act="party" style="margin-top:8px">🎆 再放一次煙火</button></div>';
     return h + "</section>";
   }
-  function examCard(t, d) {
-    var K = BK[bKind(t)], tg = bTarget(t), tm = S.timers.exam && S.timers.exam.day === t ? S.timers.exam : { acc: 0, run: null }, e = etel(tm, tg), act, info = "";
-    if (d.exam && d.exam.done) {
-      act = '<div class="stamp' + (lastStamp === "exam" ? " pop" : "") + '">交卷<small>' + md(t) + "</small></div>" + '<button class="linkbtn" data-act="exammod">修改</button>';
-      var bits = []; if (d.exam.year) bits.push(d.exam.year); if (d.exam.score !== "" && d.exam.score != null) bits.push(d.exam.score + " 分"); if (d.exam.used >= 60) bits.push("用時 " + Math.round(d.exam.used / 60) + " 分");
+  function examCard(t, d, slot) {
+    slot = slot || 0; var key = SL[slot], kind = kindsOf(t)[slot], ex0 = d[key];
+    var K = BK[kind], tg = bTarget(t, slot), tm = S.timers[key] && S.timers[key].day === t ? S.timers[key] : { acc: 0, run: null }, e = etel(tm, tg), act, info = "";
+    if (ex0 && ex0.done) {
+      act = '<div class="stamp' + (lastStamp === key ? " pop" : "") + '">交卷<small>' + md(t) + "</small></div>" + '<button class="linkbtn" data-act="exammod" data-slot="' + slot + '">修改</button>';
+      var bits = []; if (ex0.year) bits.push(ex0.year); if (ex0.score !== "" && ex0.score != null) bits.push(ex0.score + " 分"); if (ex0.used >= 60) bits.push("用時 " + Math.round(ex0.used / 60) + " 分");
       info = '<small>' + (bits.length ? esc(bits.join("・")) : "已交卷") + "</small>";
     } else {
-      if (e >= tg) act = '<button class="btn green pulse" data-act="examsubmit">時間到<br>交卷</button>';
-      else if (tm.run) act = '<button class="btn gray" data-act="exampause">暫停</button><button class="linkbtn" data-act="examsubmit">提早交卷</button>';
-      else if (tm.acc > 0) act = '<button class="btn blue" data-act="examstart">繼續 ▶</button><button class="linkbtn" data-act="examsubmit">交卷</button>';
-      else act = '<button class="btn" data-act="examstart">開始計時 ▶</button>';
-      info = '<small>今天寫：<b>' + esc(bLabel(t)) + '</b>，照考試時間寫完</small><div class="clock big"><img src="img/clock.png" alt=""><span id="t-exam">' + fmt(tg - e) + '</span></div><div class="tbar"><i id="b-exam" style="width:' + (e / tg * 100) + '%"></i></div>';
+      if (e >= tg) act = '<button class="btn green pulse" data-act="examsubmit" data-slot="' + slot + '">時間到<br>交卷</button>';
+      else if (tm.run) act = '<button class="btn gray" data-act="exampause" data-slot="' + slot + '">暫停</button><button class="linkbtn" data-act="examsubmit" data-slot="' + slot + '">提早交卷</button>';
+      else if (tm.acc > 0) act = '<button class="btn blue" data-act="examstart" data-slot="' + slot + '">繼續 ▶</button><button class="linkbtn" data-act="examsubmit" data-slot="' + slot + '">交卷</button>';
+      else act = '<button class="btn" data-act="examstart" data-slot="' + slot + '">開始計時 ▶</button>';
+      info = '<small>今天寫：<b>' + esc(bLabelK(t, kind)) + '</b>，照考試時間寫完</small><div class="clock big"><img src="img/clock.png" alt=""><span id="t-' + key + '">' + fmt(tg - e) + '</span></div><div class="tbar"><i id="b-' + key + '" style="width:' + (e / tg * 100) + '%"></i></div>';
     }
-    return '<div class="core exam' + (d.exam && d.exam.done ? " done" : "") + '"><div class="cico" style="background:' + K.col + '">' + K.ch + '</div><div class="cmain"><b>' + K.n + "（" + K.min + " 分）</b>" + info + '</div><div class="cact">' + act + "</div></div>";
+    return '<div class="core exam' + (ex0 && ex0.done ? " done" : "") + '"><div class="cico" style="background:' + K.col + '">' + K.ch + '</div><div class="cmain"><b>' + K.n + "（" + K.min + " 分）</b>" + info + '</div><div class="cact">' + act + "</div></div>";
   }
-  function checkRow(it, d) {
-    var ok = !!d[it], ch = { fix: "訂", cn: "國", en: "英", essayT: "作", essay: "作", essayFix: "改" }[it], cls = { fix: "err", cn: "cn", en: "en", essayT: "essay", essay: "essay", essayFix: "essay" }[it];
+  function checkRow(it, d, t) {
+    var ok = !!d[it], ch = { fix: "訂", fix2: "訂", cn: "國", en: "英", essayT: "作", essay: "作", essayFix: "改" }[it], cls = { fix: "err", fix2: "err", cn: "cn", en: "en", essayT: "essay", essay: "essay", essayFix: "essay" }[it];
+    var lab = BL[it] || BL.fix, hint = BH[it] || BH.fix;
+    if (it.indexOf("fix") === 0 && t) { var kd = kindsOf(t)[FL.indexOf(it)]; if (kd) lab = BK[kd].s + " 考古題訂正"; }
     var act = ok ? '<button class="stamp' + (lastStamp === it ? " pop" : "") + '" data-act="bundo" data-it="' + it + '" aria-label="改回還沒做">完成<small>' + md(today()) + "</small></button>"
       : '<button class="btn" data-act="bcheck" data-it="' + it + '">完成 ✓</button>';
-    return '<div class="core' + (ok ? " done" : "") + '"><div class="cico ' + cls + '">' + ch + '</div><div class="cmain"><b>' + BL[it] + "</b><small>" + BH[it] + '</small></div><div class="cact">' + act + "</div></div>";
+    return '<div class="core' + (ok ? " done" : "") + '"><div class="cico ' + cls + '">' + ch + '</div><div class="cmain"><b>' + lab + "</b><small>" + hint + '</small></div><div class="cact">' + act + "</div></div>";
   }
+  function dayAll(k) { if (!isB(k)) return false; var c = bCount(k); return c[0] === c[1]; }
+
+  /* ---------- 今日完成：整頁煙火 ---------- */
+  var PARTY = ["今天的任務，全部打倒！", "完美的一天！", "勇者今天又贏了！", "這就是考前的你！", "全部完成，太猛了！", "今天的你，無敵！"];
+  function showParty() {
+    if ($("party")) return;
+    var t = today(), left = diff(t, EXAM[0]);
+    var el = document.createElement("div"); el.id = "party"; el.className = "party";
+    el.innerHTML = '<canvas id="fw"></canvas><div class="pc">' +
+      '<div class="p1">PERFECT!!</div><div class="p2">' + esc(pick(PARTY, seedOf(t))) + "</div>" +
+      '<img class="pimg" src="img/hero.jpg" alt="">' +
+      '<div class="p3">' + md(t) + " 的任務 全部完成 ✓</div>" +
+      (left > 0 ? '<div class="p4">離學測還有 ' + left + " 天，你又贏了一天</div>" : "") +
+      '<button class="btn big" data-act="partyclose">太爽了！收下 🎉</button></div>';
+    document.body.appendChild(el);
+    fireworks($("fw"));
+  }
+  var fwStop = null;
+  function fireworks(cv) {
+    var ctx = cv.getContext("2d"), W, H, dpr = Math.min(2, window.devicePixelRatio || 1), parts = [], rockets = [], conf = [], alive = true, last = 0;
+    function size() { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    size(); window.addEventListener("resize", size);
+    var COLS = ["#ffd23f", "#ff5e5e", "#4db8ff", "#5fe07a", "#ff8fe0", "#ffffff", "#ffb84d", "#a77bff"];
+    function rocket() { rockets.push({ x: W * (0.15 + Math.random() * 0.7), y: H, vy: -(H * 0.012 + Math.random() * H * 0.006), ty: H * (0.12 + Math.random() * 0.35), c: COLS[(Math.random() * COLS.length) | 0] }); }
+    function boom(x, y, c) { var n = 70 + (Math.random() * 40 | 0); for (var i = 0; i < n; i++) { var a = Math.PI * 2 * i / n, v = 2 + Math.random() * 4.5; parts.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, c: Math.random() < 0.25 ? "#fff" : c }); } }
+    for (var i = 0; i < 140; i++) conf.push({ x: Math.random() * W, y: -Math.random() * H, w: 6 + Math.random() * 6, h: 10 + Math.random() * 8, vy: 1.5 + Math.random() * 3, vx: -1 + Math.random() * 2, r: Math.random() * 6, vr: -0.2 + Math.random() * 0.4, c: COLS[(Math.random() * COLS.length) | 0] });
+    for (var j = 0; j < 4; j++) setTimeout(rocket, j * 180);
+    function frame(ts) {
+      if (!alive) return;
+      if (ts - last > 380) { rocket(); if (Math.random() < 0.5) rocket(); last = ts; }
+      ctx.fillStyle = "rgba(8,12,40,0.28)"; ctx.fillRect(0, 0, W, H);
+      rockets = rockets.filter(function (r) { r.y += r.vy; ctx.fillStyle = r.c; ctx.fillRect(r.x - 2, r.y, 4, 10); if (r.y <= r.ty) { boom(r.x, r.y, r.c); return false; } return true; });
+      ctx.globalCompositeOperation = "lighter";
+      parts = parts.filter(function (p) { p.x += p.vx; p.y += p.vy; p.vy += 0.06; p.vx *= 0.985; p.vy *= 0.985; p.life -= 0.012; if (p.life <= 0) return false; ctx.globalAlpha = p.life; ctx.fillStyle = p.c; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); return true; });
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+      conf.forEach(function (q) { q.y += q.vy; q.x += q.vx; q.r += q.vr; if (q.y > H + 20) { q.y = -20; q.x = Math.random() * W; } ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.r); ctx.fillStyle = q.c; ctx.fillRect(-q.w / 2, -q.h / 2, q.w, q.h * Math.abs(Math.cos(q.r * 2))); ctx.restore(); });
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+    fwStop = function () { alive = false; window.removeEventListener("resize", size); };
+  }
+  function closeParty() { if (fwStop) fwStop(); var p = $("party"); if (p) p.remove(); setTimeout(flush, 200); }
+
   var examDraft = null;
-  function openSubmit(edit) {
-    var t = today(), d = S.days[t] || {}, tg = bTarget(t), tm = S.timers.exam && S.timers.exam.day === t ? S.timers.exam : { acc: 0, run: null }, e = etel(tm, tg);
-    var ex = d.exam || {};
-    modal("<h3>" + (edit ? "修改交卷紀錄" : "交卷！") + "</h3>" + (!edit && e < tg ? '<p style="text-align:center">還剩 <b>' + fmt(tg - e) + "</b>，確定提早交卷？</p>" : "") +
-      '<p style="margin:8px 0 0;font-size:15px">寫的是哪一份？（例如 114 學測）</p><input class="inp" id="exy" maxlength="20" value="' + esc(ex.year || (bYear(t) ? bYear(t).y + " 學測" : "")) + '">' +
+  var subSlot = 0;
+  function openSubmit(edit, slot) {
+    subSlot = slot; var key = SL[slot], kind = kindsOf(today())[slot];
+    var t = today(), d = S.days[t] || {}, tg = bTarget(t, slot), tm = S.timers[key] && S.timers[key].day === t ? S.timers[key] : { acc: 0, run: null }, e = etel(tm, tg);
+    var ex = d[key] || {}, Y = bYearK(t, kind);
+    modal("<h3>" + (edit ? "修改交卷紀錄" : "交卷！") + "（" + BK[kind].s + "）</h3>" + (!edit && e < tg ? '<p style="text-align:center">還剩 <b>' + fmt(tg - e) + "</b>，確定提早交卷？</p>" : "") +
+      '<p style="margin:8px 0 0;font-size:15px">寫的是哪一份？（例如 114 學測）</p><input class="inp" id="exy" maxlength="20" value="' + esc(ex.year || (Y ? Y.y + " 學測" : "")) + '">' +
       '<p style="margin:10px 0 0;font-size:15px">分數（對完答案再填也可以）</p><input class="inp" id="exs" inputmode="numeric" maxlength="5" value="' + esc(ex.score == null ? "" : ex.score) + '">' +
       '<button class="btn big green" data-act="examsave">' + (edit ? "儲存" : "確認交卷") + "</button>");
   }
@@ -444,9 +504,10 @@
   function bar(l, v, n, c) { return '<div class="row"><span class="lab">' + l + '</span><span class="bar"><i style="width:' + Math.min(100, v / n * 100) + "%;background:" + c + '"></i></span><span class="val">' + v + "/" + n + "</span></div>"; }
 
   function vMap() {
-    var t = today(), h = '<div class="title"><img src="img/castle.jpg" alt="" style="border-radius:6px">冒險地圖</div><div class="sub">12/26 考前作戰 → 1/22 學測</div>';
-    h += '<section class="panel" style="margin-top:22px"><div class="cal">';
-    ["日", "一", "二", "三", "四", "五", "六"].forEach(function (x) { h += '<div class="h">' + x + "</div>"; }); h += '<div class="h">證書</div>';
+    var t = today(), h = '<div class="title"><img src="img/castle.jpg" alt="" style="border-radius:6px">考前行事曆</div><div class="sub">12/26 考前作戰 → 1/22 學測</div>';
+    var sm = simpleMode();
+    h += '<section class="panel" style="margin-top:22px"><div class="cal' + (sm ? " simple" : "") + '">';
+    ["日", "一", "二", "三", "四", "五", "六"].forEach(function (x) { h += '<div class="h">' + x + "</div>"; }); if (!sm) h += '<div class="h">證書</div>';
     var r0 = Math.max(0, Math.floor(diff(START, BT.start) / 7));
     for (var r = r0; add(START, r * 7) <= EXAM[2]; r++) {
       var s = add(START, r * 7);
@@ -455,9 +516,10 @@
         if (k > EXAM[2]) { h += '<div class="cell off"></div>'; continue; }
         var lab = (k === START || pd(k).getDate() === 1) ? md(k) : String(pd(k).getDate());
         h += '<div class="cell' + (k === t ? " today" : "") + (ex ? " exam" : "") + '" data-act="day" data-k="' + k + '"><span class="n">' + lab + "</span>" +
-          (ex ? '<span class="e">學測</span>' : isB(k) ? '<span class="bk" style="color:' + (isRest(k) ? "#6b7a99" : BK[bKind(k)].col) + '">' + (isRest(k) ? "休" : BK[bKind(k)].ch) + '</span><span class="dots"><i class="' + (d.cn ? "cn" : "") + '"></i><i class="' + (d.en ? "en" : "") + '"></i><i class="' + (d.exam && d.exam.done ? "ex" : "") + '" style="' + (d.exam && d.exam.done ? "background:" + BK[bKind(k)].col : "") + '"></i><i class="' + (d.fix ? "err" : "") + '"></i></span>' : '<span class="dots"><i class="' + (d.cn ? "cn" : "") + '"></i><i class="' + (d.en ? "en" : "") + '"></i><i class="' + (d.err ? "err" : "") + '"></i>' + (pd(k).getDay() === 0 && k >= START ? '<i class="es' + (d.essay ? " on" : "") + '"></i>' : "") + '</span>' + (ev ? '<span class="e">' + esc(ev.slice(0, 4)) + "</span>" : "")) + "</div>";
+          (ex ? '<span class="e">學測</span>' : isB(k) ? '<span class="bk" style="color:' + (isRest(k) ? "#6b7a99" : BK[bKind(k)].col) + '">' + (isRest(k) ? "休" : kindsOf(k).map(function (x) { return BK[x].ch; }).join("")) + '</span><span class="dots"><i class="' + (d.cn ? "cn" : "") + '"></i><i class="' + (d.en ? "en" : "") + '"></i><i class="' + (d.exam && d.exam.done ? "ex" : "") + '" style="' + (d.exam && d.exam.done ? "background:" + BK[bKind(k)].col : "") + '"></i><i class="' + (d.fix ? "err" : "") + '"></i></span>' : '<span class="dots"><i class="' + (d.cn ? "cn" : "") + '"></i><i class="' + (d.en ? "en" : "") + '"></i><i class="' + (d.err ? "err" : "") + '"></i>' + (pd(k).getDay() === 0 && k >= START ? '<i class="es' + (d.essay ? " on" : "") + '"></i>' : "") + '</span>' + (ev ? '<span class="e">' + esc(ev.slice(0, 4)) + "</span>" : "")) + "</div>";
       }
       var c = S.certs[r + 1];
+      if (sm) continue;
       h += c ? '<div class="wkb t' + c.tier + '" data-act="cert" data-n="' + (r + 1) + '" style="background:linear-gradient(var(--c1),var(--c2));border:2px solid var(--c2);color:#fff;text-shadow:0 1px 0 #000">' + TIERS[c.tier - 1].rar + "</div>"
         : r > 8 ? '<div></div>' : '<div class="wkb" style="color:#a99f86;border:2px dashed #d4c8aa">' + (r === 8 ? "衝" : r + 1) + "</div>";
     }
@@ -573,14 +635,12 @@
     var by = Object.keys(r.by).map(function (s) { return s + " " + r.by[s] + " 天"; }).join("、");
     if (isBW(w)) {
       var ex = [];
-      eachDay(w[1], w[2], function (k) { var d = S.days[k] || {}; if (isB(k) && d.exam && d.exam.done) ex.push(md(k) + " " + BK[bKind(k)].s + (d.exam.year ? "（" + d.exam.year + "）" : "") + (d.exam.score !== "" && d.exam.score != null ? " " + d.exam.score + " 分" : "")); });
+      eachDay(w[1], w[2], function (k) { var d = S.days[k] || {}; if (isB(k)) kindsOf(k).forEach(function (kd, si) { var x = d[SL[si]]; if (x && x.done) ex.push(md(k) + " " + BK[kd].s + (x.year ? "（" + x.year + "）" : "") + (x.score !== "" && x.score != null ? " " + x.score + " 分" : "")); }); });
       return "【勇者之路・考前作戰】" + (n === 9 ? "最後衝刺" : "第 " + n + " 週") + " " + md(w[1]) + "–" + md(w[2]) + "\n" +
         "國文形音義 " + r.cn + "/" + dd + " 天、英文 " + r.en + "/" + dd + " 天\n" +
         "考古題 " + r.exam + " 回（數學A " + r.math + "、自然 " + r.sci + "），訂正 " + r.fix + " 回\n" + (ex.length ? ex.join("\n") + "\n" : "") +
         (r.essReq ? "作文 " + r.ess + "/" + r.essReq + " 篇，作文訂正 " + r.essFix + "/" + r.essReq + " 篇\n" : "") +
-        "清單完成 " + r.bDone + "/" + r.bTot + " 項\n" +
-        (c ? "本週證書：已取得「" + TIERS[c.tier - 1].name + "」（" + TIERS[c.tier - 1].rar + "）" : "本週證書：還在努力中") + "\n" +
-        "目前段位：" + (rankTier() ? TIERS[rankTier() - 1].name : "新手勇者");
+        "任務完成 " + r.bDone + "/" + r.bTot + " 項，全部完成的日子 " + r.bAll + " 天";
     }
     var s = "【勇者之路】" + (n === 9 ? "最後衝刺" : "第 " + n + " 週") + " " + md(w[1]) + "–" + md(w[2]) + "\n" +
       "國文 " + r.cn + "/" + dd + " 天、英文 " + r.en + "/" + dd + " 天\n" +
@@ -618,6 +678,7 @@
     var a = el.getAttribute("data-act"), k = el.getAttribute("data-k"), t = today();
     if (a === "nav") { view = el.getAttribute("data-v"); viewWeek = null; window.scrollTo(0, 0); render(); return; }
     if (a === "close") { closeModal(); return; }
+    if (a === "partyclose") { closeParty(); return; }
     if (a === "start") { var tm = tget(k); tm.run = Date.now(); S.timers[k] = tm; save(); render(); ensureTicker(); return; }
     if (a === "pause") { var tp = tget(k); tp.acc = tel(tp); tp.run = null; S.timers[k] = tp; save(); render(); return; }
     if (a === "corecheck") {
@@ -626,19 +687,23 @@
       if (!was && coreAllDone()) pending.push({ type: "allcore" });
       after(); lastStamp = null; return;
     }
-    if (a === "examstart") { var et = S.timers.exam && S.timers.exam.day === t ? S.timers.exam : { day: t, acc: 0, run: null }; et.run = Date.now(); S.timers.exam = et; save(); render(); ensureTicker(); return; }
-    if (a === "exampause") { var ep = S.timers.exam; if (ep && ep.run) { ep.acc = etel(ep, bTarget(t)); ep.run = null; save(); } render(); return; }
-    if (a === "examsubmit") { openSubmit(false); return; }
-    if (a === "exammod") { openSubmit(true); return; }
+    var slot = +(el.getAttribute("data-slot") || 0), skey = SL[slot];
+    if (a === "examstart") { var et = S.timers[skey] && S.timers[skey].day === t ? S.timers[skey] : { day: t, acc: 0, run: null }; et.run = Date.now(); S.timers[skey] = et; save(); render(); ensureTicker(); return; }
+    if (a === "exampause") { var ep = S.timers[skey]; if (ep && ep.run) { ep.acc = etel(ep, bTarget(t, slot)); ep.run = null; save(); } render(); return; }
+    if (a === "examsubmit") { openSubmit(false, slot); return; }
+    if (a === "exammod") { openSubmit(true, slot); return; }
     if (a === "examsave") {
-      var es0 = S.timers.exam && S.timers.exam.day === t ? S.timers.exam : { acc: 0, run: null }, used = etel(es0, bTarget(t)), prev = (S.days[t] || {}).exam;
+      var xk = SL[subSlot], es0 = S.timers[xk] && S.timers[xk].day === t ? S.timers[xk] : { acc: 0, run: null }, used = etel(es0, bTarget(t, subSlot)), prev = (S.days[t] || {})[xk];
       if (es0.run) { es0.acc = used; es0.run = null; }
       var sc = ($("exs").value || "").trim();
-      day(t).exam = { done: true, year: ($("exy").value || "").trim(), score: sc, used: prev && prev.used ? prev.used : Math.round(used) };
-      if (!prev) { lastStamp = "exam"; toast("交卷！記得訂正錯題"); }
+      var wasAll2 = dayAll(t);
+      day(t)[xk] = { done: true, year: ($("exy").value || "").trim(), score: sc, used: prev && prev.used ? prev.used : Math.round(used) };
+      if (!prev) { lastStamp = xk; toast("交卷！記得訂正錯題"); }
+      if (!wasAll2 && dayAll(t)) pending.push({ type: "party" });
       closeModal(); after(); lastStamp = null; return;
     }
-    if (a === "bcheck") { var it = el.getAttribute("data-it"); day(t)[it] = true; lastStamp = it; burst(el); toast(pick(CHEERS, Date.now())); after(); lastStamp = null; return; }
+    if (a === "party") { showParty(); return; }
+    if (a === "bcheck") { var wasAll = dayAll(t), it = el.getAttribute("data-it"); day(t)[it] = true; if (!wasAll && dayAll(t)) pending.push({ type: "party" }); lastStamp = it; burst(el); toast(pick(CHEERS, Date.now())); after(); lastStamp = null; return; }
     if (a === "bundo") { delete day(t)[el.getAttribute("data-it")]; after(); return; }
     if (a === "essay") { day(t).essay = true; lastStamp = "essay"; burst(el); toast("作文完成！文筆 +1"); after(); lastStamp = null; return; }
     if (a === "essayundo") { delete day(t).essay; after(); return; }
@@ -705,10 +770,10 @@
     if (eventOf(k)) h += '<div class="note">📌 ' + esc(eventOf(k)) + "</div>";
     if (isB(k)) {
       var K = BK[bKind(k)], bc = bCount(k);
-      h += '<p style="text-align:center">' + (isRest(k) ? "考前一天，不寫考古題" : "考古題：<b>" + K.s + " " + bLabel(k) + "</b>，限時 " + K.min + " 分鐘") + "<br>完成 " + bc[0] + " / " + bc[1] + " 項</p>";
+      h += '<p style="text-align:center">' + (isRest(k) ? "考前一天，不寫考古題" : "考古題：<b>" + kindsOf(k).map(function (x) { return BK[x].s + " " + bLabelK(k, x); }).join("＋") + "</b>") + "<br>完成 " + bc[0] + " / " + bc[1] + " 項</p>";
       bItems(k).forEach(function (it) {
-        var ok = bDone(d, it), lab = it === "exam" ? K.n : BL[it], extra = "";
-        if (it === "exam" && d.exam && d.exam.done) extra = [d.exam.year, d.exam.score !== "" && d.exam.score != null ? d.exam.score + " 分" : ""].filter(Boolean).join("・");
+        var si = SL.indexOf(it), fi = FL.indexOf(it), ok = bDone(d, it), lab = si >= 0 ? BK[kindsOf(k)[si]].n + "（" + BK[kindsOf(k)[si]].min + " 分）" : fi >= 0 ? BK[kindsOf(k)[fi]].s + " 考古題訂正" : BL[it], extra = "";
+        if (si >= 0 && d[it] && d[it].done) extra = [d[it].year, d[it].score !== "" && d[it].score != null ? d[it].score + " 分" : ""].filter(Boolean).join("・");
         h += '<div class="fixed' + (ok ? " corei ok" : "") + '"><span class="ftxt">' + (ok ? "✅ " : "⬜ ") + esc(lab) + (extra ? "（" + esc(extra) + "）" : "") + "</span></div>";
       });
       modal(h); return;

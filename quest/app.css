@@ -285,3 +285,18 @@ body.pv #app{padding-top:calc(env(safe-area-inset-top) + 46px)}
 button.stamp{cursor:pointer;padding:0}
 .pill.ex.on{background:var(--pc);border-color:rgba(0,0,0,.45);color:#fff}
 .cell .bk{font-size:11px;font-weight:900;line-height:1}
+
+.cal.simple{grid-template-columns:repeat(7,1fr)}
+/* 整頁煙火 */
+.party{position:fixed;inset:0;z-index:100;background:#080c28;display:flex;align-items:center;justify-content:center;overflow:hidden;animation:pfade .3s ease-out}
+@keyframes pfade{from{opacity:0}to{opacity:1}}
+.party canvas{position:absolute;inset:0;width:100%;height:100%}
+.party .pc{position:relative;z-index:2;text-align:center;padding:20px;max-width:440px;width:100%}
+.party .p1{font-family:var(--pix);font-size:38px;line-height:1.2;background:linear-gradient(90deg,#ff5e5e,#ffb84d,#ffe94d,#5fe07a,#4db8ff,#a77bff,#ff5e5e);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:rainbow 2s linear infinite,zoom .7s cubic-bezier(.2,1.6,.4,1) both;filter:drop-shadow(0 4px 0 #000)}
+@keyframes zoom{0%{transform:scale(0) rotate(-20deg)}100%{transform:scale(1) rotate(0)}}
+.party .p2{font-size:30px;font-weight:900;color:#fff;margin:14px 0 6px;text-shadow:0 0 18px #ffd23f,0 3px 0 #b07a00;animation:zoom .7s .25s cubic-bezier(.2,1.6,.4,1) both}
+.party .pimg{width:78%;margin:14px auto;border-radius:18px;border:5px solid #ffd23f;box-shadow:0 0 40px 10px rgba(255,210,63,.7);animation:bounce 1s .4s ease-in-out infinite,zoom .6s .4s both}
+@keyframes bounce{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-14px) rotate(2deg)}}
+.party .p3{font-size:20px;font-weight:900;color:#ffe98a;animation:zoom .6s .6s both}
+.party .p4{font-size:16px;color:#fff;margin-top:6px;animation:zoom .6s .75s both}
+.party .btn{margin-top:18px;animation:pulse 1s 1.2s infinite}
